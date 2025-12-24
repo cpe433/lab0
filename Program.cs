@@ -57,7 +57,8 @@ public partial class Crawler
         HttpClient client = new();
 
         try
-        {
+        {   // added code here
+            Console.WriteLine("Crawling: " + url); // เพิ่่ม print log เพื่อดูว่า crawler กำลังทำงานอยู่ที่ url ไหน อ่านง่ายขึ้น
             // Get content from url
             HttpResponseMessage response = await client.GetAsync(url);
             if (response.IsSuccessStatusCode)
@@ -76,8 +77,12 @@ public partial class Crawler
                     // We only interested in http/https link
                     if(link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
                     {
-                        // Your code here
+                        // Added code here
                         // Note: It should be recursive operation here
+                         if(level > 0)
+                        {
+                            await GetPage(link, level - 1);
+                        }
 
                         // limit number of links in the page, otherwise it will load lots of data
                         if (++count >= maxLinksPerPage) break;
