@@ -1,0 +1,15 @@
+/Users/haruto/web-/bin/Debug/net8.0/simple_crawler
+/Users/haruto/web-/bin/Debug/net8.0/simple_crawler.deps.json
+/Users/haruto/web-/bin/Debug/net8.0/simple_crawler.runtimeconfig.json
+/Users/haruto/web-/bin/Debug/net8.0/simple_crawler.dll
+/Users/haruto/web-/bin/Debug/net8.0/simple_crawler.pdb
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.GeneratedMSBuildEditorConfig.editorconfig
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.AssemblyInfoInputs.cache
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.AssemblyInfo.cs
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.csproj.CoreCompileInputs.cache
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.sourcelink.json
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.dll
+/Users/haruto/web-/obj/Debug/net8.0/refint/simple_crawler.dll
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.pdb
+/Users/haruto/web-/obj/Debug/net8.0/simple_crawler.genruntimeconfig.cache
+/Users/haruto/web-/obj/Debug/net8.0/ref/simple_crawler.dll
