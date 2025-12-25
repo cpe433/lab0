@@ -8,9 +8,11 @@ namespace simple_crawler;
 /// </summary>
 public partial class Crawler
 {
-    
     protected String? basedFolder = null;
     protected int maxLinksPerPage = 3;
+
+    // used to avoid visiting the same url repeatedly
+    protected HashSet<string> visited = new();
 
     /// <summary>
     /// Method <c>SetBasedFolder</c> sets based folder to store retrieved contents.
@@ -23,6 +25,12 @@ public partial class Crawler
             throw new ArgumentNullException(nameof(folder));
         }
         basedFolder = folder;
+
+        // ensure folder exists
+        if (!Directory.Exists(basedFolder))
+        {
+            Directory.CreateDirectory(basedFolder);
+        }
     }
 
     /// <summary>
@@ -53,6 +61,13 @@ public partial class Crawler
             throw new ArgumentNullException(nameof(url));
         }
 
+        // stop recursion
+        if (level <= 0) return;
+
+        // avoid duplicate visit
+        if (visited.Contains(url)) return;
+        visited.Add(url);
+
         // For simplicity, we will use <c>HttpClient</c> here, but if you want you can try <c>TcpClient</c>
         HttpClient client = new();
 
@@ -63,21 +78,28 @@ public partial class Crawler
             if (response.IsSuccessStatusCode)
             {
                 String responseBody = await response.Content.ReadAsStringAsync();
+
                 // Reformat URL to a valid filename
-                String fileName = url.Replace(":", "_").Replace("/", "_").Replace(".", "_") + ".html";
+                String fileName = url.Replace(":", "_")
+                                     .Replace("/", "_")
+                                     .Replace(".", "_") + ".html";
+
                 // Store content in file
-                File.WriteAllText(basedFolder + "/" + fileName, responseBody);
+                File.WriteAllText(Path.Combine(basedFolder, fileName), responseBody);
+
                 // Get list of links from content
                 ISet<String> links = GetLinksFromPage(responseBody);
                 int count = 0;
+
                 // For each link, let's recursive!!!
                 foreach (String link in links)
                 {
                     // We only interested in http/https link
-                    if(link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
+                    if (link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
                     {
                         // Your code here
                         // Note: It should be recursive operation here
+                        await GetPage(link, level - 1);
 
                         // limit number of links in the page, otherwise it will load lots of data
                         if (++count >= maxLinksPerPage) break;
@@ -122,15 +144,15 @@ public partial class Crawler
         }
         return newLinks;
     }
-
 }
+
 class Program
 {
     static void Main(string[] args)
     {
         Crawler cw = new();
         // Can you improve this code?
-        cw.SetBasedFolder(".");
+        cw.SetBasedFolder("pages");
         cw.SetMaxLinksPerPage(5);
         cw.GetPage("https://dandadan.net/", 2).Wait();
     }
