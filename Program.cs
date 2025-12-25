@@ -73,16 +73,17 @@ public partial class Crawler
                 // For each link, let's recursive!!!
                 foreach (String link in links)
                 {
-                    // We only interested in http/https link
-                    if(link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
+                    if (link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
                     {
-                        // Your code here
-                        // Note: It should be recursive operation here
+                        if (level > 0)
+                        {
+                            await GetPage(link, level - 1); 
+                        }
 
-                        // limit number of links in the page, otherwise it will load lots of data
                         if (++count >= maxLinksPerPage) break;
                     }
                 }
+
             }
             else
             {
@@ -128,10 +129,15 @@ class Program
 {
     static void Main(string[] args)
     {
+        if (args.Length < 1)
+        {
+            Console.WriteLine("Usage: dotnet run <url>");
+            return;
+        }
+
         Crawler cw = new();
-        // Can you improve this code?
         cw.SetBasedFolder(".");
         cw.SetMaxLinksPerPage(5);
-        cw.GetPage("https://dandadan.net/", 2).Wait();
+        cw.GetPage(args[0], 2).Wait();
     }
 }
