@@ -16,12 +16,15 @@ public partial class Crawler
     /// Method <c>SetBasedFolder</c> sets based folder to store retrieved contents.
     /// </summary>
     /// <param name="folder">the name of the based folder</param>
+    private static readonly object folderLock = new object();
     public void SetBasedFolder(String folder)
     {
         if (String.IsNullOrEmpty(folder))
         {
             throw new ArgumentNullException(nameof(folder));
         }
+        if(!Directory.Exists(folder)) // create folder if not exists (checked)
+        Directory.CreateDirectory(folder);
         basedFolder = folder;
     }
 
@@ -38,12 +41,15 @@ public partial class Crawler
     /// Method <c>GetPage</c> gets a web page based on the url, then recursively access the links in the web page
     /// to get the linked pages.
     /// </summary>
-    /// <param name="url">the URL of the webpage to retreive</param>
+    /// <param name="url">the URL of t  he webpage to retreive</param>
     /// <param name="level">the number of level to recursively access to</param>
     public async Task GetPage(String url, int level)
     {
-        // Your code here
-        // Note: you need this step for recursive operation
+        // added code already
+        if (level <= 0)
+        {
+            return;
+        }
         if (basedFolder == null)
         {
             throw new Exception("Please set the value of base folder using SetBasedFolder method first.");
@@ -76,8 +82,9 @@ public partial class Crawler
                     // We only interested in http/https link
                     if(link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
                     {
-                        // Your code here
+                        // edited code already
                         // Note: It should be recursive operation here
+                        await GetPage(link, level - 1);
 
                         // limit number of links in the page, otherwise it will load lots of data
                         if (++count >= maxLinksPerPage) break;
