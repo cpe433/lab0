@@ -1,4 +1,6 @@
 ﻿using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace simple_crawler;
 
@@ -8,9 +10,10 @@ namespace simple_crawler;
 /// </summary>
 public partial class Crawler
 {
-    
+    private static readonly HttpClient client = new();
     protected String? basedFolder = null;
     protected int maxLinksPerPage = 3;
+    protected HashSet<String> visitedUrls = [];
 
     /// <summary>
     /// Method <c>SetBasedFolder</c> sets based folder to store retrieved contents.
@@ -30,9 +33,16 @@ public partial class Crawler
     /// </summary>
     /// <param name="max">the maximum number of links</param>
     public void SetMaxLinksPerPage(int max)
+{
+    if (max <= 0)
     {
-        maxLinksPerPage = max;
+        throw new ArgumentOutOfRangeException(nameof(max),
+            "Maximum links per page must be greater than 0.");
     }
+
+    maxLinksPerPage = max;
+}
+    
 
     /// <summary>
     /// Method <c>GetPage</c> gets a web page based on the url, then recursively access the links in the web page
@@ -42,44 +52,70 @@ public partial class Crawler
     /// <param name="level">the number of level to recursively access to</param>
     public async Task GetPage(String url, int level)
     {
-        // Your code here
-        // Note: you need this step for recursive operation
-        if (basedFolder == null)
-        {
-            throw new Exception("Please set the value of base folder using SetBasedFolder method first.");
-        }
-        if (String.IsNullOrEmpty(url))
-        {
-            throw new ArgumentNullException(nameof(url));
-        }
+    if (String.IsNullOrEmpty(url))
+    {
+        throw new ArgumentNullException(nameof(url));
+    }
+
+    if (basedFolder == null)
+    {
+        throw new Exception("Please set the value of base folder using SetBasedFolder method first.");
+    }
+
+    if (level < 0)
+    {
+        return;
+    }
+
+    if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? pageUri) ||
+        (pageUri.Scheme != Uri.UriSchemeHttp &&
+         pageUri.Scheme != Uri.UriSchemeHttps))
+    {
+        Console.WriteLine($"Invalid URL: {url}");
+        return;
+    }
+
+    if (!visitedUrls.Add(pageUri.AbsoluteUri))
+    {
+        return;
+    }
 
         // For simplicity, we will use <c>HttpClient</c> here, but if you want you can try <c>TcpClient</c>
-        HttpClient client = new();
+       
 
         try
         {
             // Get content from url
-            HttpResponseMessage response = await client.GetAsync(url);
+            HttpResponseMessage response = await client.GetAsync(pageUri);
             if (response.IsSuccessStatusCode)
             {
                 String responseBody = await response.Content.ReadAsStringAsync();
                 // Reformat URL to a valid filename
-                String fileName = url.Replace(":", "_").Replace("/", "_").Replace(".", "_") + ".html";
-                // Store content in file
-                File.WriteAllText(basedFolder + "/" + fileName, responseBody);
+                String fileName = Convert.ToHexString(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(pageUri.AbsoluteUri))
+                ) + ".html";
+
+                Directory.CreateDirectory(basedFolder);
+
+                String filePath = Path.Combine(basedFolder, fileName);
+
+                await File.WriteAllTextAsync(filePath, responseBody);
                 // Get list of links from content
                 ISet<String> links = GetLinksFromPage(responseBody);
+                Console.WriteLine($"Downloaded: {pageUri}");
+                Console.WriteLine($"Found {links.Count} links");
                 int count = 0;
                 // For each link, let's recursive!!!
                 foreach (String link in links)
                 {
-                    // We only interested in http/https link
-                    if(link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
+                  if (Uri.TryCreate(pageUri, link, out Uri? nextUrl) &&
+                        (nextUrl.Scheme == "http" || nextUrl.Scheme == "https"))
                     {
-                        // Your code here
-                        // Note: It should be recursive operation here
+                        if (level > 0)
+                        {
+                            await GetPage(nextUrl.AbsoluteUri, level - 1);
+                        }
 
-                        // limit number of links in the page, otherwise it will load lots of data
                         if (++count >= maxLinksPerPage) break;
                     }
                 }
@@ -126,12 +162,32 @@ public partial class Crawler
 }
 class Program
 {
-    static void Main(string[] args)
+static async Task Main(string[] args)
+{
+    if (args.Length < 3)
     {
-        Crawler cw = new();
-        // Can you improve this code?
-        cw.SetBasedFolder(".");
-        cw.SetMaxLinksPerPage(5);
-        cw.GetPage("https://dandadan.net/", 2).Wait();
+        Console.WriteLine("Usage: dotnet run -- <URL> <MaxLinksPerPage> <Level>");
+        return;
     }
+
+    string url = args[0];
+
+    if (!int.TryParse(args[1], out int maxLinks) || maxLinks <= 0)
+    {
+        Console.WriteLine("MaxLinksPerPage must be a positive number.");
+        return;
+    }
+
+    if (!int.TryParse(args[2], out int level) || level < 0)
+    {
+        Console.WriteLine("Level must be a non-negative number.");
+        return;
+    }
+
+    Crawler cw = new();
+    cw.SetBasedFolder(".");
+    cw.SetMaxLinksPerPage(maxLinks);
+
+    await cw.GetPage(url, level);
+}
 }
