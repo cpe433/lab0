@@ -1,137 +1,259 @@
-﻿using System.Text.RegularExpressions;
+﻿
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Security.Cryptography;
 
 namespace simple_crawler;
 
 /// <summary>
-/// Class <c>Crawler</c> access a webpage based on the given url, then retrieve content
-/// of that webpage and recursively access to linked pages from that web page
+/// Downloads webpages and recursively visits links found inside them.
 /// </summary>
 public partial class Crawler
 {
-    
-    protected String? basedFolder = null;
-    protected int maxLinksPerPage = 3;
+    private string? basedFolder = null;
+    private int maxLinksPerPage = 3;
+
+    // Store URLs that have already been visited.
+    private readonly HashSet<string> visitedUrls = new(StringComparer.OrdinalIgnoreCase);
+
+    // Reuse one HttpClient for all webpage requests.
+    private static readonly HttpClient client = new();
 
     /// <summary>
-    /// Method <c>SetBasedFolder</c> sets based folder to store retrieved contents.
+    /// Sets the folder used to store downloaded webpages.
     /// </summary>
-    /// <param name="folder">the name of the based folder</param>
-    public void SetBasedFolder(String folder)
+    public void SetBasedFolder(string folder)
     {
-        if (String.IsNullOrEmpty(folder))
+        if (string.IsNullOrWhiteSpace(folder))
         {
-            throw new ArgumentNullException(nameof(folder));
+            throw new ArgumentException("Folder cannot be empty.", nameof(folder));
         }
+
         basedFolder = folder;
+        Directory.CreateDirectory(folder);
     }
 
     /// <summary>
-    /// Method <c>SetMaxLinkPerPage</c> sets the maximum number of links that will be recurviely access from a page
+    /// Sets the maximum number of links to visit from each webpage.
     /// </summary>
-    /// <param name="max">the maximum number of links</param>
     public void SetMaxLinksPerPage(int max)
     {
+        if (max < 1)
+        {
+            throw new ArgumentException("Maximum links must be at least 1.");
+        }
+
         maxLinksPerPage = max;
     }
 
     /// <summary>
-    /// Method <c>GetPage</c> gets a web page based on the url, then recursively access the links in the web page
-    /// to get the linked pages.
+    /// Downloads a webpage and recursively visits its linked pages.
     /// </summary>
-    /// <param name="url">the URL of the webpage to retreive</param>
-    /// <param name="level">the number of level to recursively access to</param>
-    public async Task GetPage(String url, int level)
+    /// <param name="url">The URL of the webpage.</param>
+    /// <param name="level">The remaining crawling depth.</param>
+    public async Task GetPage(string url, int level)
     {
-        // Your code here
-        // Note: you need this step for recursive operation
         if (basedFolder == null)
         {
-            throw new Exception("Please set the value of base folder using SetBasedFolder method first.");
-        }
-        if (String.IsNullOrEmpty(url))
-        {
-            throw new ArgumentNullException(nameof(url));
+            throw new InvalidOperationException(
+                "Please set the base folder using SetBasedFolder first.");
         }
 
-        // For simplicity, we will use <c>HttpClient</c> here, but if you want you can try <c>TcpClient</c>
-        HttpClient client = new();
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            throw new ArgumentException("URL cannot be empty.", nameof(url));
+        }
+
+        // Stop when the crawling depth is exceeded.
+        if (level < 0)
+        {
+            return;
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? pageUri) ||
+            (pageUri.Scheme != Uri.UriSchemeHttp &&
+             pageUri.Scheme != Uri.UriSchemeHttps))
+        {
+            Console.WriteLine($"Invalid URL: {url}");
+            return;
+        }
+
+        // Skip webpages that have already been visited.
+        if (!visitedUrls.Add(pageUri.AbsoluteUri))
+        {
+            Console.WriteLine($"Already visited: {pageUri}");
+            return;
+        }
 
         try
         {
-            // Get content from url
-            HttpResponseMessage response = await client.GetAsync(url);
-            if (response.IsSuccessStatusCode)
-            {
-                String responseBody = await response.Content.ReadAsStringAsync();
-                // Reformat URL to a valid filename
-                String fileName = url.Replace(":", "_").Replace("/", "_").Replace(".", "_") + ".html";
-                // Store content in file
-                File.WriteAllText(basedFolder + "/" + fileName, responseBody);
-                // Get list of links from content
-                ISet<String> links = GetLinksFromPage(responseBody);
-                int count = 0;
-                // For each link, let's recursive!!!
-                foreach (String link in links)
-                {
-                    // We only interested in http/https link
-                    if(link.StartsWith("http", StringComparison.InvariantCultureIgnoreCase))
-                    {
-                        // Your code here
-                        // Note: It should be recursive operation here
+            Console.WriteLine($"Downloading (Depth {level}): {pageUri}");
 
-                        // limit number of links in the page, otherwise it will load lots of data
-                        if (++count >= maxLinksPerPage) break;
-                    }
-                }
-            }
-            else
+            // Download webpage content.
+            HttpResponseMessage response = await client.GetAsync(pageUri);
+
+            if (!response.IsSuccessStatusCode)
             {
-                Console.WriteLine("Can't load content with return status {0}", response.StatusCode);
+                Console.WriteLine(
+                    $"Cannot download {pageUri}. Status: {response.StatusCode}");
+                return;
+            }
+
+            string responseBody = await response.Content.ReadAsStringAsync();
+
+            // Generate a safe and unique filename from the URL.
+            string fileHash = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(pageUri.AbsoluteUri)));
+
+            string fileName = fileHash + ".html";
+            string filePath = Path.Combine(basedFolder, fileName);
+
+            // Save the downloaded webpage.
+            await File.WriteAllTextAsync(filePath, responseBody);
+
+            Console.WriteLine($"Saved: {filePath}");
+
+            // Stop following links when the depth reaches zero.
+            if (level == 0)
+            {
+                return;
+            }
+
+            // Extract links from the downloaded webpage.
+            ISet<string> links = GetLinksFromPage(responseBody);
+
+            int count = 0;
+
+            foreach (string link in links)
+            {
+                // Convert relative links into absolute URLs.
+                if (!Uri.TryCreate(pageUri, link, out Uri? linkedUri))
+                {
+                    continue;
+                }
+
+                // Only visit HTTP and HTTPS links.
+                if (linkedUri.Scheme != Uri.UriSchemeHttp &&
+                    linkedUri.Scheme != Uri.UriSchemeHttps)
+                {
+                    continue;
+                }
+
+                // Limit the number of links visited per webpage.
+                if (count >= maxLinksPerPage)
+                {
+                    break;
+                }
+
+                count++;
+
+                // Recursive operation: visit the linked webpage.
+                await GetPage(linkedUri.AbsoluteUri, level - 1);
             }
         }
         catch (HttpRequestException ex)
         {
-            Console.WriteLine("\nException caught:");
-            Console.WriteLine("Message :{0}", ex.Message);
+            Console.WriteLine($"HTTP error: {ex.Message}");
+        }
+        catch (TaskCanceledException ex)
+        {
+            Console.WriteLine($"Request timed out: {ex.Message}");
+        }
+        catch (IOException ex)
+        {
+            Console.WriteLine($"File error: {ex.Message}");
         }
     }
 
-    // Template for regular express to extract links
-    [GeneratedRegex("(?<=<a\\s*?href=(?:'|\"))[^'\"]*?(?=(?:'|\"))")]
+    // Regular expression for extracting hyperlinks.
+    [GeneratedRegex("(?<=<a\\s*?href=(?:'|\"))[^'\"]*?(?=(?:'|\"))",
+        RegexOptions.IgnoreCase)]
     private static partial Regex MyRegex();
 
     /// <summary>
-    /// Method <c>GetLInksFromPage</c> extracts links (i.e., <a href="link">...</a>) from web content.
+    /// Extracts hyperlinks from HTML webpage content.
     /// </summary>
-    /// <param name="content">HTML page that will be processed to extract links</param>
     public static ISet<string> GetLinksFromPage(string content)
     {
         Regex regexLink = MyRegex();
 
         HashSet<string> newLinks = [];
-        // We apply regular expression to find matches
-        foreach (var match in regexLink.Matches(content))
+
+        foreach (Match match in regexLink.Matches(content))
         {
-            // For each match, add to hashset (why set? why not list?)
-            String? mString = match.ToString();
-            if (String.IsNullOrEmpty(mString))
+            string link = match.Value;
+
+            if (!string.IsNullOrWhiteSpace(link))
             {
-                continue;
+                newLinks.Add(link);
             }
-            newLinks.Add(mString);
         }
+
         return newLinks;
     }
-
 }
+
+/// <summary>
+/// Main program for running the web crawler.
+/// </summary>
 class Program
 {
-    static void Main(string[] args)
+    static async Task Main(string[] args)
     {
-        Crawler cw = new();
-        // Can you improve this code?
-        cw.SetBasedFolder(".");
-        cw.SetMaxLinksPerPage(5);
-        cw.GetPage("https://dandadan.net/", 2).Wait();
+        // Read settings from command-line arguments.
+        string startUrl = args.Length > 0
+            ? args[0]
+            : "https://www.iana.org/domains/reserved";
+
+        string folder = args.Length > 1
+            ? args[1]
+            : "downloaded_pages";
+
+        int maxLinks = 5;
+        if (args.Length > 2 && !int.TryParse(args[2], out maxLinks))
+        {
+            Console.WriteLine("Invalid maximum links value.");
+            return;
+        }
+
+        int depth = 2;
+        if (args.Length > 3 && !int.TryParse(args[3], out depth))
+        {
+            Console.WriteLine("Invalid crawling depth.");
+            return;
+        }
+
+        // Validate the starting URL.
+        if (!Uri.TryCreate(startUrl, UriKind.Absolute, out Uri? uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp &&
+             uri.Scheme != Uri.UriSchemeHttps))
+        {
+            Console.WriteLine("Please enter a valid HTTP or HTTPS URL.");
+            return;
+        }
+
+        if (maxLinks < 1 || depth < 0)
+        {
+            Console.WriteLine("Maximum links must be positive and depth cannot be negative.");
+            return;
+        }
+
+        // Create and configure the crawler.
+        Crawler crawler = new();
+
+        crawler.SetBasedFolder(folder);
+        crawler.SetMaxLinksPerPage(maxLinks);
+
+        Console.WriteLine("===== Web Crawler Started =====");
+        Console.WriteLine($"Starting URL: {startUrl}");
+        Console.WriteLine($"Save folder: {folder}");
+        Console.WriteLine($"Maximum links per page: {maxLinks}");
+        Console.WriteLine($"Crawling depth: {depth}");
+        Console.WriteLine("===============================");
+
+        // Start crawling.
+        await crawler.GetPage(startUrl, depth);
+
+        Console.WriteLine("===== Crawling Completed =====");
     }
 }
